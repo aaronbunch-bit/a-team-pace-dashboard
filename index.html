@@ -6155,12 +6155,13 @@ function repPromoTier(pct, repDisplay) {
   return { cls: 'st-far', label: 'Far Behind', barGrad: 'linear-gradient(90deg,#f87171,#dc2626)', special: false };
 }
 
-// SIP_HISTORY rep names are the "formal" ledger-style names (e.g. "Christopher
-// Jones", "Timothy Carr") rather than the dashboard's nickname display names —
-// match on ROSTER's existing `csv` alias key (already used for ledger matching)
-// rather than the display name.
+// Match the roster's CSV key first. Later SIP imports use "Chris Jones" where
+// earlier months use "Christopher Jones"; both names belong to the same pacer.
 function repMonthEntry(m, csvKey) {
-  return m.reps.find(r => r.name.toLowerCase() === csvKey) || null;
+  const exactMatch = m.reps.find(r => r.name.toLowerCase() === csvKey);
+  if (exactMatch || csvKey !== 'christopher jones') return exactMatch || null;
+
+  return m.reps.find(r => r.name.toLowerCase() === 'chris jones') || null;
 }
 
 function repMonthAttainment(m, csvKey) {

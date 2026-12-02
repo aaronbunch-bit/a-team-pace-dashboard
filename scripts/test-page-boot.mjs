@@ -1144,6 +1144,26 @@ assert.equal(typeof context.actualsCarryItems, "function", "actualsCarryItems mu
     );
     context.syncOpsMonthToggleUI();
     assert.equal(landingToggle.hidden, false);
+
+    // Archived SIP imports can use Chris's display name instead of his roster key.
+    const importedMonthKeys = ["2026-07", "2026-08", "2026-09", "2026-10"];
+    const importedRep = { name: "Chris Jones", sA: 12, sG: 10, mA: 6, mG: 5, pct: 120 };
+    await closeOutMonths(importedMonthKeys.map((key) => ({
+      month: { k: key, l: key, avg: 120, n: 1, reps: [importedRep] },
+      rollup: null,
+    })));
+
+    context.initRepSip("Chris Jones");
+    const monthOptions = documentStub.getElementById("repSipMonthSelect").innerHTML;
+    assert.match(monthOptions, /value="2026-06"/, "the formal-name history is still available");
+    for (const key of importedMonthKeys) {
+      assert.ok(monthOptions.includes(`value="${key}"`), `${key} is available in the individual pacer`);
+    }
+    assert.equal(context.repMonthAttainment(context.sipMonthObj("2026-10"), "christopher jones").compositePct, 120);
+
+    const formalRep = { ...importedRep, name: "Christopher Jones" };
+    assert.equal(context.repMonthEntry({ reps: [importedRep, formalRep] }, "christopher jones"), formalRep);
+    assert.equal(context.repMonthEntry({ reps: [importedRep] }, "timothy carr"), null);
   } finally {
     await closeOutMonths([]);
     context.netlifyIdentity.currentUser = originalCurrentUser;
