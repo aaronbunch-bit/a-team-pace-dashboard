@@ -326,7 +326,7 @@
         <div id="detailPacingRow"></div>
         <div id="detailPrelimBox" style="display:none;"></div>
         <div class="detail-summary" id="detailSummary"></div>
-        <div class="pacer-section-label">This month</div>
+        <div class="pacer-section-label" id="detailMonthLabel">This month</div>
         <div class="detail-net-grid" id="detailNetActuals"></div>
         <div id="detailContent">
           <div class="pacer-section-label">Activity</div>
@@ -379,7 +379,8 @@
         </div>
         <div class="pacer-tab-lastmonth" id="pacerTabLastMonth" style="display:none;">
           <!-- Last Month reuses Current-tab chrome (pace, activity, manual attro). -->
-          <div class="meta-note" id="lastMonthStatusNote" style="margin:0 0 12px;">Loading last month’s ledger…</div>
+          <div class="meta-note" id="lastMonthStatusNote" role="status" style="margin:0 0 12px;"></div>
+          <button type="button" class="theme-btn" id="lastMonthRetryBtn" hidden>Retry loading last month</button>
           <div id="lastMonthFrozenBody" hidden></div>
         </div>
         <div class="pacer-tab-more" id="pacerTabMore">
@@ -2194,6 +2195,7 @@ let opsMonthMode = (typeof localStorage !== 'undefined' && localStorage.getItem(
 /** Cached prior-month live payload: actuals, cancels, approved totals, goals. */
 let PRIOR_MONTH_BUNDLE = null;
 let PRIOR_MONTH_FETCH = null;
+let priorMonthFailedKey = '';
 let PRIOR_APPROVED_TOTALS = {};
 let PRIOR_PERSONAL_GOALS_CACHE = {};
 let PRIOR_PERSONAL_GOALS_MONTH = '';
@@ -10061,12 +10063,14 @@ function viewingPriorMonthForOps() {
 
 function loadViewActuals(forDetail) {
   const prior = forDetail ? viewingPriorMonthForDetail() : viewingPriorMonthForOps();
-  if (prior && PRIOR_MONTH_BUNDLE && PRIOR_MONTH_BUNDLE.actuals) return PRIOR_MONTH_BUNDLE.actuals;
-  return loadActuals();
+  if (!prior) return loadActuals();
+  const key = forDetail ? detailViewMonthKey() : opsViewMonthKey();
+  return PRIOR_MONTH_BUNDLE?.month === key ? PRIOR_MONTH_BUNDLE.actuals : { asOf: '', perRep: {} };
 }
 function loadViewApprovedTotals(forDetail) {
   const prior = forDetail ? viewingPriorMonthForDetail() : viewingPriorMonthForOps();
-  if (prior) return PRIOR_APPROVED_TOTALS || {};
+  const key = forDetail ? detailViewMonthKey() : opsViewMonthKey();
+  if (prior) return PRIOR_MONTH_BUNDLE?.month === key ? PRIOR_APPROVED_TOTALS : {};
   return APPROVED_TOTALS || {};
 }
 function loadViewGoals(forDetail) {
@@ -10097,37 +10101,28 @@ function loadViewCancelItems(forDetail) {
   const prior = forDetail
     ? (typeof viewingPriorMonthForDetail === 'function' && viewingPriorMonthForDetail())
     : (typeof viewingPriorMonthForOps === 'function' && viewingPriorMonthForOps());
-  if (prior && PRIOR_MONTH_BUNDLE && Array.isArray(PRIOR_MONTH_BUNDLE.cancelItems)) {
-    return PRIOR_MONTH_BUNDLE.cancelItems;
-  }
-  return CANCEL_ITEMS;
+  if (!prior) return CANCEL_ITEMS;
+  const key = forDetail ? detailViewMonthKey() : opsViewMonthKey();
+  return PRIOR_MONTH_BUNDLE?.month === key ? PRIOR_MONTH_BUNDLE.cancelItems : [];
 }
 function loadViewLedgerIntegrity(forDetail) {
   const prior = forDetail
     ? (typeof viewingPriorMonthForDetail === 'function' && viewingPriorMonthForDetail())
     : (typeof viewingPriorMonthForOps === 'function' && viewingPriorMonthForOps());
-  if (prior && PRIOR_MONTH_BUNDLE && PRIOR_MONTH_BUNDLE.ledgerIntegrity) {
-    return PRIOR_MONTH_BUNDLE.ledgerIntegrity;
-  }
-  return LEDGER_INTEGRITY;
+  if (!prior) return LEDGER_INTEGRITY;
+  const key = forDetail ? detailViewMonthKey() : opsViewMonthKey();
+  return PRIOR_MONTH_BUNDLE?.month === key ? PRIOR_MONTH_BUNDLE.ledgerIntegrity : null;
 }
 
-async function ensurePriorMonthBundle(opts) {
+async function ensurePriorMonthBundle() {
   const prev = previousMonthKeyFromActuals();
   if (!prev) return null;
-  const force = !!(opts && opts.fresh);
-  if (!force && PRIOR_MONTH_BUNDLE && PRIOR_MONTH_BUNDLE.month === prev.key) {
-    return PRIOR_MONTH_BUNDLE;
-  }
-  if (PRIOR_MONTH_FETCH && !force) return PRIOR_MONTH_FETCH;
-  PRIOR_MONTH_FETCH = (async () => {
-    const statusEl = document.getElementById('lastMonthStatusNote');
-    if (statusEl) {
-      statusEl.hidden = false;
-      statusEl.textContent = `Loading ${prev.label} ledger…`;
-    }
+  if (PRIOR_MONTH_BUNDLE?.month === prev.key) return PRIOR_MONTH_BUNDLE;
+  if (PRIOR_MONTH_FETCH) return PRIOR_MONTH_FETCH;
+  priorMonthFailedKey = '';
+  const request = (async () => {
     try {
-      const qs = `?month=${encodeURIComponent(prev.key)}&fresh=1`;
+      const qs = `?month=${encodeURIComponent(prev.key)}`;
       // Ledger, approvals and personal goals are independent. Fetching them in
       // parallel removes two serial network waits from the first month switch.
       const [data, tot, pg] = await Promise.all([
@@ -10141,6 +10136,10 @@ async function ensurePriorMonthBundle(opts) {
           { cache: 'no-store' }
         ).catch(() => null),
       ]);
+      if (data?.viewMonth !== prev.key || !data.actuals?.perRep) {
+        throw new Error(`The ledger response did not contain actuals for ${prev.label}.`);
+      }
+      if (previousMonthKeyFromActuals()?.key !== prev.key) return null;
       const approved = (tot && tot.totals) || {};
       const personalGoals = (pg && pg.goals) || {};
       PRIOR_PERSONAL_GOALS_MONTH = (pg && pg.month) || prev.key;
@@ -10150,7 +10149,7 @@ async function ensurePriorMonthBundle(opts) {
       PRIOR_MONTH_BUNDLE = {
         month: prev.key,
         label: prev.label,
-        actuals: (data && data.actuals) || { asOf: '', perRep: {} },
+        actuals: data.actuals,
         cancelItems: (data && data.cancelItems) || [],
         ledgerIntegrity: (data && data.ledgerIntegrity) || null,
         approvedTotals: approved,
@@ -10162,22 +10161,21 @@ async function ensurePriorMonthBundle(opts) {
         fetchedAt: new Date().toISOString(),
       };
       if (data && data.prelim) PRELIM_CACHE = data.prelim;
-      if (statusEl) {
-        const n = (PRIOR_MONTH_BUNDLE.cancelItems || []).length;
-        const rule = PRIOR_MONTH_BUNDLE.rule ? ` · rule ${PRIOR_MONTH_BUNDLE.rule}` : '';
-        statusEl.textContent = `${prev.label} · ${n} cancel line${n === 1 ? '' : 's'}${rule}. Same layout as Current — attro, cancels, and manual attro.`;
-      }
       return PRIOR_MONTH_BUNDLE;
     } catch (err) {
       console.warn('Could not load prior-month actuals', err);
-      if (statusEl) {
-        statusEl.textContent = 'Could not load last month’s ledger. ' + ((err && err.message) || '');
-      }
+      if (previousMonthKeyFromActuals()?.key === prev.key) priorMonthFailedKey = prev.key;
       throw err;
-    } finally {
-      PRIOR_MONTH_FETCH = null;
     }
   })();
+  const pending = request.finally(() => {
+    if (PRIOR_MONTH_FETCH !== pending) return;
+    PRIOR_MONTH_FETCH = null;
+    if (pacerShowsPriorMonth() && document.getElementById('clientDetailOverlay')?.classList.contains('open')) {
+      renderClientDetail({ preserveScroll: true });
+    }
+  });
+  PRIOR_MONTH_FETCH = pending;
   return PRIOR_MONTH_FETCH;
 }
 
@@ -10262,7 +10260,8 @@ function lastMonthFrozenSource(repDisplay) {
   if (!prev) return null;
   // Prefer closed-out SIP (official frozen). Else preliminary snapshot.
   if (sipHasMonth(prev.key)) {
-    const att = repMonthAttainment(prev.key, (getRoster().find(r => r.display === repDisplay) || {}).csv || '');
+    const csvKey = getFullRoster().find(r => r.display === repDisplay)?.csv || repDisplay.toLowerCase();
+    const att = repMonthAttainment(sipMonthObj(prev.key), csvKey);
     if (att && att.compositePct != null) {
       return {
         kind: 'sip',
@@ -10275,9 +10274,9 @@ function lastMonthFrozenSource(repDisplay) {
     }
   }
   const snap = loadPrelimSnapshots()[prev.key];
-  if (!snap) return null;
+  const a = snap?.perRep?.[repDisplay];
+  if (!a) return null;
   const g = (snap.goals && snap.goals[repDisplay]) || { sessions: 0, members: 0, ote: 0, capAt200: false };
-  const a = (snap.perRep && snap.perRep[repDisplay]) || { members: 0, sessions: 0 };
   const memMetric = computeMetric(a.members, g.members, 1);
   const sesMetric = computeMetric(a.sessions, g.sessions, 1);
   const composite = compositeOf(memMetric, sesMetric);
@@ -10706,6 +10705,8 @@ function renderClientDetail(opts) {
 
   const allowed = canViewClientDetail(repName);
   const restrictedNote = document.getElementById('detailRestrictedNote');
+  const lastMonthPane = document.getElementById('pacerTabLastMonth');
+  const headerPace = document.getElementById('detailHeaderPace');
   const bodyEls = ['detailPacingRow', 'doubleGoalBanner', 'metricsStyleToggleWrap', 'detailSummary', 'detailNetActuals', 'detailContent', 'pacerTabPace', 'clientDetailHistoryBlock', 'incomePlanningPane']
     .map(id => document.getElementById(id)).filter(Boolean);
   if (!allowed) {
@@ -10714,7 +10715,7 @@ function renderClientDetail(opts) {
     restrictedNote.style.display = '';
     restrictedNote.innerHTML = `<div class="meta-note" style="margin-top:0;">🔒 You don't have access to ${repName}'s Individual Pacer.</div>`;
     bodyEls.forEach(el => el.style.display = 'none');
-    const headerPace = document.getElementById('detailHeaderPace');
+    lastMonthPane.style.setProperty('display', 'none', 'important');
     if (headerPace) headerPace.innerHTML = '';
     window.scrollTo(0, 0);
     return;
@@ -10724,23 +10725,38 @@ function renderClientDetail(opts) {
   restrictedNote.style.display = 'none';
   // Clear any leftover inline display so tab CSS can own visibility.
   bodyEls.forEach(el => { el.style.removeProperty('display'); });
+  lastMonthPane.style.setProperty('display', 'none');
+
+  const prev = pacerShowsPriorMonth() ? previousMonthKeyFromActuals() : null;
+  const statusEl = document.getElementById('lastMonthStatusNote');
+  const retryBtn = document.getElementById('lastMonthRetryBtn');
+  const frozenBody = document.getElementById('lastMonthFrozenBody');
+  document.getElementById('detailMonthLabel').textContent = prev?.label || 'This month';
+  statusEl.hidden = true;
+  retryBtn.hidden = true;
+  frozenBody.hidden = true;
+  if (prev && PRIOR_MONTH_BUNDLE?.month !== prev.key) {
+    const failed = priorMonthFailedKey === prev.key;
+    statusEl.hidden = false;
+    statusEl.textContent = failed
+      ? `Couldn’t load ${prev.label} activity.`
+      : `Loading ${prev.label} activity…`;
+    retryBtn.hidden = !failed;
+    if (failed) {
+      frozenBody.innerHTML = lastMonthFrozenHTML(repName);
+      frozenBody.hidden = false;
+    }
+    bodyEls.forEach(el => el.style.setProperty('display', 'none', 'important'));
+    if (headerPace) headerPace.innerHTML = '';
+    document.getElementById('detailMiniHeader').classList.remove('show');
+    closePersonalGoalGate();
+    syncViewAsTopbar();
+    if (!failed) ensurePriorMonthBundle().catch(() => {});
+    return;
+  }
   ensureLiveActualsLineItems();
 
   {
-    const prev = previousMonthKeyFromActuals();
-    if (pacerShowsPriorMonth() && prev) {
-      if (!(PRIOR_MONTH_BUNDLE && PRIOR_MONTH_BUNDLE.month === prev.key)) {
-        const statusEl = document.getElementById('lastMonthStatusNote');
-        if (statusEl) {
-          statusEl.hidden = false;
-          statusEl.textContent = `Loading ${prev.label} ledger…`;
-        }
-        ensurePriorMonthBundle().then(() => {
-          if (pacerTab === 'lastmonth') renderClientDetail({ preserveScroll: true });
-        }).catch(() => {});
-        // Fall through with empty data so the chrome still paints while loading.
-      }
-    }
     const prevCtx = pacingContext;
     pacingContext = 'detail';
     const pacing = computeRepPacing(repName);
@@ -10759,7 +10775,6 @@ function renderClientDetail(opts) {
     // Pace + badges live once in the page header (under Back) — not duplicated
     // as a second mini-card in the Current body.
     document.getElementById('detailPacingRow').innerHTML = '';
-    const headerPace = document.getElementById('detailHeaderPace');
     if (headerPace) headerPace.innerHTML = detailMiniHeaderHTML(repName);
     const mini = document.getElementById('detailMiniHeader');
     if (mini) { mini.classList.remove('show'); mini.innerHTML = ''; }
@@ -10847,6 +10862,10 @@ function renderClientDetail(opts) {
   document.getElementById('shoutoutContainer').innerHTML = shoutoutLogHTML(repName);
   if (!preserveScroll) window.scrollTo(0, 0);
 }
+document.getElementById('lastMonthRetryBtn').addEventListener('click', () => {
+  priorMonthFailedKey = '';
+  renderClientDetail({ preserveScroll: true });
+});
 window.addEventListener('hashchange', renderClientDetail);
 document.getElementById('detailBackBtn').addEventListener('click', () => {
   closeHashToDashboard();
@@ -12626,6 +12645,7 @@ function refreshForTeamCalendarDay() {
     PRIOR_MONTH_BUNDLE = null;
     PRIOR_APPROVED_TOTALS = {};
     PRIOR_MONTH_FETCH = null;
+    priorMonthFailedKey = '';
     liveActualsEtagFull = '';
     liveActualsEtagCompact = '';
     try { localStorage.removeItem(LIVE_ACTUALS_SHARE_KEY); } catch (_) {}

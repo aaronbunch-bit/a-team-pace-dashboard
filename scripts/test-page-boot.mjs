@@ -1172,6 +1172,84 @@ assert.equal(typeof context.actualsCarryItems, "function", "actualsCarryItems mu
   }
 }
 
+// A failed or mismatched prior-month response must never show current MTD.
+{
+  const originalFetch = context.fetch;
+  const originalSetTimeout = context.setTimeout;
+  const originalCurrentUser = context.netlifyIdentity.currentUser;
+  const originalHash = context.location.hash;
+  const prior = context.previousMonthKeyFromActuals();
+  const liveMonth = context.liveMonthKey();
+  const response = (status, payload) => ({
+    ok: status === 200, status,
+    headers: { get: () => null },
+    text: async () => JSON.stringify(payload),
+    json: async () => payload,
+  });
+  context.netlifyIdentity.currentUser = () => ({
+    email: "aaron.bunch@varsitytutors.com",
+    jwt: async () => "test-token",
+  });
+  const status = documentStub.getElementById("lastMonthStatusNote");
+  const retry = documentStub.getElementById("lastMonthRetryBtn");
+  const month = documentStub.getElementById("detailMonthLabel");
+  const liveRep = { members: 7.5, sessions: 54, items: [] };
+  const priorRep = { members: 80, sessions: 450, items: [] };
+  const snapshot = {
+    [prior.key]: {
+      perRep: { "Becky Ruffer": priorRep },
+      goals: { "Becky Ruffer": { members: 60, sessions: 355 } },
+    },
+  };
+  context.priorSnapshotForTest = snapshot;
+  try {
+    context.setTimeout = (fn) => { queueMicrotask(fn); return 0; };
+    vm.runInContext("pacerTab = 'lastmonth'; PRELIM_CACHE = priorSnapshotForTest;", context);
+    context.location.hash = "#individual-pacer=Becky%20Ruffer";
+    context.applyLiveActualsPayload({
+      viewMonth: liveMonth,
+      actuals: { asOf: liveMonth + "-01", perRep: { "Becky Ruffer": liveRep } },
+    }, true, "");
+    context.fetch = (url) => Promise.resolve(String(url).includes("/api/actuals/live")
+      ? response(502, { error: "Invalid access token" })
+      : response(200, {}));
+    context.renderClientDetail({ preserveScroll: true });
+    assert.match(status.textContent, /^Loading /);
+    await assert.rejects(context.ensurePriorMonthBundle(), /Invalid access token/);
+    for (const rep of ["Becky Ruffer", "Chris Jones"]) {
+      context.location.hash = "#individual-pacer=" + encodeURIComponent(rep);
+      context.renderClientDetail({ preserveScroll: true });
+      assert.match(status.textContent, /Couldn’t load .* activity/);
+      assert.equal(retry.hidden, false);
+      assert.equal(context.loadViewActuals(true).perRep[rep], undefined);
+    }
+    assert.match(context.lastMonthFrozenHTML("Becky Ruffer"), /Preliminary/);
+    context.fetch = (url) => Promise.resolve(String(url).includes("/api/actuals/live")
+      ? response(200, { viewMonth: liveMonth, actuals: { perRep: { "Becky Ruffer": liveRep } } })
+      : response(200, {}));
+    await assert.rejects(context.ensurePriorMonthBundle(), /did not contain actuals/);
+    assert.equal(context.loadViewActuals(true).perRep["Becky Ruffer"], undefined);
+    context.fetch = (url) => Promise.resolve(String(url).includes("/api/actuals/live")
+      ? response(200, { viewMonth: prior.key, actuals: { perRep: { "Becky Ruffer": priorRep } } })
+      : response(200, {}));
+    await context.ensurePriorMonthBundle();
+    context.location.hash = "#individual-pacer=Becky%20Ruffer";
+    context.renderClientDetail({ preserveScroll: true });
+    assert.equal(status.hidden, true);
+    assert.equal(month.textContent, prior.label);
+    assert.equal(context.loadViewActuals(true).perRep["Becky Ruffer"].members, 80);
+    vm.runInContext("pacerTab = 'current';", context);
+    assert.equal(context.loadViewActuals(true).perRep["Becky Ruffer"].members, 7.5);
+  } finally {
+    context.fetch = originalFetch;
+    context.setTimeout = originalSetTimeout;
+    context.netlifyIdentity.currentUser = originalCurrentUser;
+    context.location.hash = originalHash;
+    delete context.priorSnapshotForTest;
+    vm.runInContext("pacerTab = 'current'; PRIOR_MONTH_BUNDLE = null; PRELIM_CACHE = {};", context);
+  }
+}
+
 if (bodyWipes.length) {
   console.error("\nSomething wrote to <body> in a way that deletes the page:\n");
   bodyWipes.forEach((w) => console.error("  " + w));
