@@ -1230,12 +1230,16 @@ assert.equal(typeof context.actualsCarryItems, "function", "actualsCarryItems mu
     await assert.rejects(context.ensurePriorMonthBundle(), /did not contain actuals/);
     assert.equal(context.loadViewActuals(true).perRep["Becky Ruffer"], undefined);
     context.fetch = (url) => Promise.resolve(String(url).includes("/api/actuals/live")
-      ? response(200, { viewMonth: prior.key, actuals: { perRep: { "Becky Ruffer": priorRep } } })
+      ? response(200, {
+        viewMonth: prior.key, stale: true,
+        actuals: { asOf: prior.key + "-28", perRep: { "Becky Ruffer": priorRep } },
+      })
       : response(200, {}));
     await context.ensurePriorMonthBundle();
     context.location.hash = "#individual-pacer=Becky%20Ruffer";
     context.renderClientDetail({ preserveScroll: true });
-    assert.equal(status.hidden, true);
+    assert.equal(status.hidden, false);
+    assert.match(status.textContent, /Showing the saved .* ledger as of .*Live refresh is unavailable/);
     assert.equal(month.textContent, prior.label);
     assert.equal(context.loadViewActuals(true).perRep["Becky Ruffer"].members, 80);
     vm.runInContext("pacerTab = 'current';", context);

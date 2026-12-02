@@ -159,6 +159,7 @@
     <span class="landing-actions-cluster" id="myPacerShoutoutCluster" style="display:none;" aria-hidden="true"></span>
   </div>
   <div class="landing-menu-hint" id="landingMenuHint" style="display:none;">Use <b>Team</b> for contests &amp; ops · <b>Schedules</b> for shifts · <b>Admin</b> for quotas &amp; access · open a rep below for Individual Pacer.</div>
+  <div class="meta-note" id="landingSavedLedgerNote" role="status" hidden></div>
   </div>
 
   <div class="landing-region landing-region-status" id="landingStatus">
@@ -2689,6 +2690,10 @@ function render() {
   // When ops is flipped to last month, treat that month as fully elapsed.
   const cal = priorOps ? viewCalendarParts(false) : teamCalendarParts();
   const { d, dim, expectedPct, elapsedFrac, monthName } = cal;
+  const savedPrior = priorOps && PRIOR_MONTH_BUNDLE?.month === opsViewMonthKey() && PRIOR_MONTH_BUNDLE.saved;
+  const savedNote = document.getElementById('landingSavedLedgerNote');
+  savedNote.hidden = !savedPrior;
+  savedNote.textContent = savedPrior ? savedPriorLedgerNote(PRIOR_MONTH_BUNDLE) : '';
 
   const titleMonthEl = document.getElementById('titleMonth');
   if (titleMonthEl) {
@@ -2711,7 +2716,7 @@ function render() {
   // this doesn't rotate with the other facts below since it's the one thing
   // that's true no matter when someone glances up.
   document.getElementById('miniHeaderDatePace').innerHTML = priorOps ? `
-    <span><b>${monthName}</b> — last month view</span>
+    <span><b>${monthName}</b> — ${savedPrior ? 'saved ledger · live refresh unavailable' : 'last month view'}</span>
   ` : `
     <span>${monthName} — Day <b>${d}</b> of ${dim}</span>
     <span> · </span>
@@ -10067,6 +10072,10 @@ function loadViewActuals(forDetail) {
   const key = forDetail ? detailViewMonthKey() : opsViewMonthKey();
   return PRIOR_MONTH_BUNDLE?.month === key ? PRIOR_MONTH_BUNDLE.actuals : { asOf: '', perRep: {} };
 }
+function savedPriorLedgerNote(bundle) {
+  const asOf = actualsMonthKey(bundle.actuals) === bundle.month ? ` as of ${bundle.actuals.asOf}` : '';
+  return `Showing the saved ${bundle.label} ledger${asOf}. Live refresh is unavailable.`;
+}
 function loadViewApprovedTotals(forDetail) {
   const prior = forDetail ? viewingPriorMonthForDetail() : viewingPriorMonthForOps();
   const key = forDetail ? detailViewMonthKey() : opsViewMonthKey();
@@ -10150,6 +10159,7 @@ async function ensurePriorMonthBundle() {
         month: prev.key,
         label: prev.label,
         actuals: data.actuals,
+        saved: data.stale === true,
         cancelItems: (data && data.cancelItems) || [],
         ledgerIntegrity: (data && data.ledgerIntegrity) || null,
         approvedTotals: approved,
@@ -10753,6 +10763,10 @@ function renderClientDetail(opts) {
     syncViewAsTopbar();
     if (!failed) ensurePriorMonthBundle().catch(() => {});
     return;
+  }
+  if (prev && PRIOR_MONTH_BUNDLE?.saved) {
+    statusEl.hidden = false;
+    statusEl.textContent = savedPriorLedgerNote(PRIOR_MONTH_BUNDLE);
   }
   ensureLiveActualsLineItems();
 
