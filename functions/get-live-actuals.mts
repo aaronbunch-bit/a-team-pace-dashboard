@@ -381,6 +381,16 @@ type LiveCacheDoc = {
   payload: Record<string, unknown>;
 };
 
+export function readMonthCache(cached: LiveCacheDoc | null, month: string, now = Date.now()) {
+  const payload = cached?.payload;
+  const actuals = payload?.actuals as { perRep?: unknown } | undefined;
+  const age = now - Number(cached?.fetchedAtMs);
+  if (payload?.viewMonth !== month || !actuals?.perRep || typeof actuals.perRep !== "object"
+      || Array.isArray(actuals.perRep) || !Number.isFinite(age) || age < 0
+      || !(Number(cached?.fetchedAtMs) > 0)) return null;
+  return { payload, age };
+}
+
 function safeEmail(email: string): string | null {
   const e = String(email || "").trim().toLowerCase();
   if (!e || e.length > 120) return null;
@@ -1499,7 +1509,8 @@ export function livePayloadEtag(payload: Record<string, unknown>, compact: boole
     return `${k}:${Number(r.members) || 0}:${Number(r.sessions) || 0}:${Number(r.membersCancels) || 0}:${Number(r.sessionsCancels) || 0}`;
   }).join(",");
   const cancels = Array.isArray(payload.cancelItems) ? payload.cancelItems.length : 0;
-  return `"${compact ? "c" : "f"}|${actuals?.asOf || ""}|${cancels}|${body}"`;
+  const kind = compact ? "c" : "f";
+  return `"${kind}${payload.stale ? "-saved" : ""}|${actuals?.asOf || ""}|${cancels}|${body}"`;
 }
 
 function liveJsonResponse(payload: Record<string, unknown>, etag: string) {
@@ -1577,16 +1588,18 @@ export default async (req: Request, context: Context) => {
     return liveJsonResponse(out, etag);
   };
 
+  let lastGoodMonth: ReturnType<typeof readMonthCache> = null;
   try {
     const cacheStore = getStore("actuals");
-    if (!bypassCache) {
+    if (!bypassCache || !isCurrent) {
       try {
         const cached = (await cacheStore.get(cacheKey, { type: "json" })) as LiveCacheDoc | null;
-        if (cached?.payload && Number(cached.fetchedAtMs) > 0) {
-          const age = Date.now() - Number(cached.fetchedAtMs);
-          if (age >= 0 && age < cacheTtlMs) {
-            return finish({ ...cached.payload, cacheHit: true, cacheAgeMs: age });
-          }
+        lastGoodMonth = readMonthCache(cached, monthYmd);
+        if (!bypassCache && lastGoodMonth && lastGoodMonth.age < cacheTtlMs) {
+          return finish({
+            ...lastGoodMonth.payload, viewMonthIsCurrent: isCurrent,
+            cacheHit: true, cacheAgeMs: lastGoodMonth.age,
+          });
         }
       } catch {
         // Fall through to live query.
@@ -2075,6 +2088,12 @@ order by l.created_at asc, l.id asc;
     return finish(fullPayload);
   } catch (err: any) {
     console.error("get-live-actuals failed", err);
+    if (!isCurrent && lastGoodMonth) {
+      return finish({
+        ...lastGoodMonth.payload, viewMonthIsCurrent: false,
+        cacheHit: true, cacheAgeMs: lastGoodMonth.age, stale: true,
+      });
+    }
     return new Response(
       JSON.stringify({ error: err?.message || "Failed to load live actuals" }),
       { status: 502, headers: { "Content-Type": "application/json" } }

@@ -8,6 +8,7 @@
  * every month after) accurate.
  */
 import assert from "node:assert/strict";
+import { readMonthCache } from "../functions/get-live-actuals.mts";
 import { liveActualsCacheKey, LIVE_ACTUALS_CACHE_KEY } from "../functions/_shared/ledger-exclusions.mts";
 
 assert.equal(
@@ -28,6 +29,14 @@ assert.notEqual(
   LIVE_ACTUALS_CACHE_KEY,
   "the live month must not use the legacy unscoped key"
 );
+
+const now = Date.UTC(2026, 11, 2);
+const novemberPayload = { viewMonth: "2026-11", viewMonthIsCurrent: true, actuals: { perRep: {} } };
+const savedNovember = { fetchedAtMs: Date.UTC(2026, 10, 30), payload: novemberPayload };
+assert.equal(readMonthCache(savedNovember, "2026-11", now)?.payload, novemberPayload);
+assert.equal(readMonthCache(savedNovember, "2026-12", now), null, "never reuse a neighboring month's cache");
+assert.equal(readMonthCache({ ...savedNovember, fetchedAtMs: now + 1 }, "2026-11", now), null);
+assert.equal(readMonthCache({ ...savedNovember, payload: { viewMonth: "2026-11" } }, "2026-11", now), null);
 
 /** Mirror of client attrMonthKey: prefer Central saleDate over UTC submittedAt. */
 function attrMonthKey(r, teamTodayMonthKey) {
