@@ -4,7 +4,7 @@ import { liveEnabled, liveStore, liveMonth, liveRoster, rosterAliases, requestLi
 import type { Context, Config } from "@netlify/functions";
 import { getStore } from "@netlify/blobs";
 import { requireSignedIn } from "./_shared/identity.mts";
-import { runSupabaseSql, supabaseConfig } from "./_shared/supabase.mts";
+import { runSupabaseSql } from "./_shared/supabase.mts";
 import { loadGoalsByMonth, saveGoalsByMonth } from "./_shared/goals.mts";
 import {
   loadRosterByMonth,
