@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import handler from '../functions/get-live-actuals.mts';
+process.env.JWT_SECRET='local-regression-test-only';
+delete process.env.STARBURST_TOKEN_ENCRYPTION_KEY;
+delete process.env.SUPABASE_ACCESS_TOKEN;
+const head=Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url');
+const body=Buffer.from(JSON.stringify({sub:'test',email:'test@varsitytutors.com',exp:Math.floor(Date.now()/1000)+60})).toString('base64url');
+const sig=createHmac('sha256',process.env.JWT_SECRET).update(head+'.'+body).digest('base64url');
+const response=await handler(new Request('https://example.test/api/actuals/live',{headers:{Authorization:`Bearer ${head}.${body}.${sig}`}}),{});
+assert.equal(response.status,503);const text=await response.text();assert.match(text,/Starburst/);assert.doesNotMatch(text,/Supabase|SUPABASE/);
+const unauthorized=await handler(new Request('https://example.test/api/actuals/live'),{});assert.equal(unauthorized.status,401);
+console.log('PASS: missing Starburst connection never asks for Supabase keys; authentication remains required');
