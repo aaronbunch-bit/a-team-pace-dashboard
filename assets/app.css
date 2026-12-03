@@ -6023,3 +6023,8 @@ body.dark .contest-recap-stat { background: rgba(30,27,48,0.65); }
   .income-month-pct { text-align: left; }
 }
 
+
+/* Client ID belongs below both credit totals, before the client link tools. */
+.attr-approval-credit { display: grid; grid-template-columns: repeat(2, minmax(76px, 1fr)); }
+.attr-client-id-tile { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.attr-client-id-tile .attr-credit-chip-val { overflow-wrap: anywhere; }

@@ -13216,6 +13216,22 @@ function attrSubmitterInfoHTML(r) {
   const tip = `Submitted on behalf by ${initiated}`;
   return `<button type="button" class="attr-info-btn has-tip" data-tip="${escapeAttr(tip)}" title="${escapeAttr(tip)}" aria-label="${escapeAttr(tip)}">i</button>`;
 }
+function attrClientId(r) {
+  const link = attrClientPageUrl(r);
+  if (!link) return '';
+  try {
+    const url = new URL(link);
+    if (!['https:', 'http:'].includes(url.protocol)) return '';
+    return url.pathname.match(/\/(\d+)\/?$/)?.[1] || '';
+  } catch (_) { return ''; }
+}
+function attrClientIdTileHTML(r) {
+  const id = attrClientId(r);
+  return `<div class="attr-credit-chip attr-client-id-tile">
+    <div><span class="attr-credit-chip-label">Client ID</span><span class="attr-credit-chip-val">${id || '—'}</span></div>
+    ${id ? `<button type="button" class="theme-btn" data-copy-attr-id="${id}" aria-label="Copy client ID ${id}">Copy ID</button>` : ''}
+  </div>`;
+}
 function attrClientLinkHTML(r) {
   const url = attrClientPageUrl(r);
   if (!url) return '—';
@@ -13300,6 +13316,7 @@ function attrRequestCardHTML(r, mode) {
             <span class="attr-credit-chip-label">Members</span>
             <span class="attr-credit-chip-val">${fmt(r.members, 1)}</span>
           </div>
+          ${attrClientIdTileHTML(r)}
         </div>
       </div>
       <div class="attr-approval-meta">
@@ -13880,11 +13897,13 @@ document.getElementById('attributionSignedInArea')?.addEventListener('click', (e
   if (tip) alert(tip);
 });
 document.addEventListener('click', async (e) => {
-  const copyBtn = e.target.closest('[data-copy-attr-url]');
+  const copyBtn = e.target.closest('[data-copy-attr-url], [data-copy-attr-id]');
   if (copyBtn) {
     e.preventDefault();
     e.stopPropagation();
-    const url = copyBtn.getAttribute('data-copy-attr-url') || '';
+    const isClientId = copyBtn.hasAttribute('data-copy-attr-id');
+    const label = isClientId ? 'Copy ID' : 'Copy';
+    const url = copyBtn.getAttribute(isClientId ? 'data-copy-attr-id' : 'data-copy-attr-url') || '';
     if (!url) return;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
@@ -13897,9 +13916,9 @@ document.addEventListener('click', async (e) => {
         ta.remove();
       }
       copyBtn.textContent = 'Copied';
-      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+      setTimeout(() => { copyBtn.textContent = label; }, 1400);
     } catch (_) {
-      alert('Could not copy link');
+      alert(isClientId ? 'Could not copy client ID' : 'Could not copy link');
     }
     return;
   }
