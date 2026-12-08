@@ -1182,7 +1182,7 @@
           <span class="meta-note" id="goalsSaveStatus" style="margin:0;"></span>
           <span class="field-toggle-tag" id="toggleAdvancedFields">+ Tag / Email / Cap</span>
         </div>
-        <div class="meta-note">PT: $500 OTE (no leveling planner) · L1: $41,600 salary / $1,000 OTE · L2: $50,000 / $1,333 · L3: $60,000 / $1,667. Changing Level fills the standard OTE; OTE remains editable. <b>Excluded from roll-up</b> removes only their Members and Sessions goals from the team goal for the month you are editing. Their actual results, approved attributions, and refunds still count. <b>Hide from landing</b> removes their landing card, leaderboard appearances, and recognition; their production still counts and their Individual Pacer remains available. ✕ removes someone (restorable in Removed).</div>
+        <div class="meta-note">PT: $500 OTE (no leveling planner) · L1: $41,600 salary / $1,000 OTE · L2: $50,000 / $1,333 · L3: $60,000 / $1,667. Changing Level fills the standard OTE; OTE remains editable. <b>Excluded from roll-up</b> removes only their Members and Sessions goals from the team goal for the month you are editing. Their actual results, approved attributions, and refunds still count. <b>Hide from landing</b> removes their landing card, leaderboard appearances, and recognition; their production still counts and their Individual Pacer remains available. ✕ removes someone from the current month’s team goals, actuals, and landing page (restorable in Removed). Prior months stay unchanged.</div>
       </div>
     </div>
     <div class="ops-subpanel" data-goals-panel="removed" id="removedBody">
@@ -1714,6 +1714,8 @@ function retainQuotaBearingInactiveReps(visible, fullRoster, goals) {
 }
 function getAccountingRosterForMonth(monthKey) {
   const key = String(monthKey || '') || liveMonthKey();
+  // X removes a rep from current-month goals and actuals, regardless of saved quotas.
+  if (key === liveMonthKey()) return getRoster();
   return retainQuotaBearingInactiveReps(
     getRosterForMonth(key),
     getFullRoster(),
