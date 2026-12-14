@@ -695,6 +695,10 @@
         <input type="checkbox" id="contestEditShowLaneBoard" checked style="display:none;">
         <input type="checkbox" id="contestEditAnnouncer" checked style="display:none;">
         <div class="contest-form-grid">
+          <label data-for-modes="deal">Number of cases
+            <input type="number" id="contestEditDealCaseCount" min="1" step="1" value="16" inputmode="numeric">
+            <span class="contest-field-hint">Choose any positive whole number. Locks after the first case opens. Larger banks repeat values from the classic prize ladder.</span>
+          </label>
           <label data-for-modes="race,vault" id="contestEditRaceGoalLabel">Goal <span style="font-weight:600;text-transform:none;letter-spacing:0;" id="contestEditRaceGoalOptional">(optional)</span>
             <input type="number" id="contestEditRaceGoal" min="0" step="any" placeholder="e.g. 5">
             <span class="contest-field-hint" id="contestEditRaceGoalHint">Speedway finish line or Vault fill target.</span>
@@ -8942,6 +8946,8 @@ function openContestEditModal(id, opts) {
   setVal('contestEditCheer', existing?.cheerStyle || 'announcer');
   setVal('contestEditBoardSize', existing?.boardSize || 'hero');
   setVal('contestEditCustomCheer', existing?.customCheer || '');
+  setVal('contestEditDealCaseCount', existing?.dealCases?.length || 16);
+  document.getElementById('contestEditDealCaseCount').disabled = !!existing?.dealPicks?.length;
   setVal('contestEditRaceGoal', existing?.raceGoal || '');
   setVal('contestEditWheelSkin', existing?.wheelSkin || meta.wheelSkin || 'classic');
   setChk('contestEditConfettiLead', existing ? existing.confettiOnLead !== false : true);
@@ -9045,6 +9051,7 @@ document.getElementById('contestEditSave')?.addEventListener('click', async () =
     customCheer: document.getElementById('contestEditCustomCheer')?.value || '',
     confettiOnLead: !!document.getElementById('contestEditConfettiLead')?.checked,
     showTicker: !!document.getElementById('contestEditShowTicker')?.checked,
+    dealCaseCount: document.getElementById('contestEditDealCaseCount')?.value || '',
     raceGoal: document.getElementById('contestEditRaceGoal')?.value || '',
     showLaneBoard: !!document.getElementById('contestEditShowLaneBoard')?.checked,
     announcer: !!document.getElementById('contestEditAnnouncer')?.checked,

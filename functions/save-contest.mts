@@ -10,7 +10,7 @@ import {
   normalizeDealCases,
   normalizeDealPicks,
   publicContest,
-  shuffleDealValues,
+  configureDealCases,
   normalizeContestPatch,
   validateContestFields,
   type ContestRecord,
@@ -131,9 +131,12 @@ export default async (req: Request, context: Context) => {
   const resolvedMode = migrateContestMode(record.mode);
   record.mode = resolvedMode;
   if (resolvedMode === "deal") {
-    // Freeze the shuffled case bank once; keep picks across edits.
-    record.dealCases = normalizeDealCases(existing?.dealCases) || shuffleDealValues();
     record.dealPicks = normalizeDealPicks(existing?.dealPicks);
+    try {
+      record.dealCases = configureDealCases(normalizeDealCases(existing?.dealCases), body?.dealCaseCount, record.dealPicks);
+    } catch (error) {
+      return new Response(JSON.stringify({error: error instanceof Error ? error.message : "Invalid case count"}), {status:400,headers:{"Content-Type":"application/json"}});
+    }
   } else {
     record.dealCases = null;
     record.dealPicks = null;

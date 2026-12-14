@@ -523,6 +523,19 @@ export function shuffleDealValues(values: number[] = DEFAULT_DEAL_CASE_VALUES): 
   }));
 }
 
+/** Custom banks use the classic value ladder, spread across the chosen case count. */
+export function configureDealCases(existing: ContestDealCase[] | null, requested: unknown, picks: ContestDealPick[]): ContestDealCase[] {
+  const count = requested === undefined || requested === null || requested === ""
+    ? (existing?.length || DEFAULT_DEAL_CASE_VALUES.length) : Number(requested);
+  if (!Number.isSafeInteger(count) || count < 1) throw new Error("Number of cases must be a positive whole number.");
+  if (existing?.length === count) return existing;
+  if (picks.length) throw new Error("The number of cases cannot change after a case has been opened.");
+  const values = Array.from({length: count}, (_, i) => DEFAULT_DEAL_CASE_VALUES[
+    count === 1 ? DEFAULT_DEAL_CASE_VALUES.length - 1 : Math.round(i * (DEFAULT_DEAL_CASE_VALUES.length - 1) / (count - 1))
+  ]);
+  return shuffleDealValues(values);
+}
+
 export function normalizeDealCases(raw: any): ContestDealCase[] | null {
   if (!Array.isArray(raw) || !raw.length) return null;
   const cases = raw
